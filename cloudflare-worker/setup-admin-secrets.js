@@ -23,11 +23,10 @@ async function setupAdminSecrets() {
   console.log('=== Configuración de Secretos Administrativos ===\n');
 
   try {
-    // 1. Token de eliminación de administrador
-    console.log('1. Token de seguridad para eliminación de usuarios:');
-    console.log('   Este token protege las operaciones de eliminación.');
-    const deleteToken = await question('   Ingresa un token seguro (o presiona Enter para usar el predeterminado): ');
-    const adminToken = deleteToken.trim() || 'wpt-admin-delete-2024-secure';
+    // 1. Clave privada de ImageKit (solo vive en el Worker, nunca en el frontend)
+    console.log('1. Clave privada de ImageKit:');
+    console.log('   Se usa para firmar las subidas de imágenes desde el Worker.');
+    const imagekitPrivateKey = (await question('   Ingresa la clave privada de ImageKit (Enter para omitir): ')).trim();
 
     // 2. Clave de cuenta de servicio de Firebase
     console.log('\n2. Clave de cuenta de servicio de Firebase:');
@@ -53,13 +52,15 @@ async function setupAdminSecrets() {
 
     console.log('\n=== Configurando secretos en Cloudflare Workers ===');
 
-    // Configurar el token de administrador
-    console.log('Configurando ADMIN_DELETE_TOKEN...');
-    execSync(`wrangler secret put ADMIN_DELETE_TOKEN`, {
-      input: adminToken,
-      cwd: process.cwd(),
-      stdio: ['pipe', 'inherit', 'inherit']
-    });
+    // Configurar la clave privada de ImageKit
+    if (imagekitPrivateKey) {
+      console.log('Configurando IMAGEKIT_PRIVATE_KEY...');
+      execSync(`wrangler secret put IMAGEKIT_PRIVATE_KEY`, {
+        input: imagekitPrivateKey,
+        cwd: process.cwd(),
+        stdio: ['pipe', 'inherit', 'inherit']
+      });
+    }
 
     // Configurar la clave de servicio
     console.log('Configurando FIREBASE_SERVICE_ACCOUNT_KEY...');
@@ -70,9 +71,9 @@ async function setupAdminSecrets() {
     });
 
     console.log('\n✅ Secretos configurados exitosamente!');
-    console.log('\nPara el frontend, agrega estas variables a tu .env:');
-    console.log(`REACT_APP_ADMIN_DELETE_TOKEN=${adminToken}`);
+    console.log('\nPara el frontend, agrega esta variable a tu .env:');
     console.log(`REACT_APP_WORKER_URL=https://tu-worker.workers.dev`);
+    console.log('No pongas secretos en variables REACT_APP_*: se incrustan en el bundle público.');
 
     console.log('\n=== Próximos pasos ===');
     console.log('1. Despliega el worker: npm run deploy');

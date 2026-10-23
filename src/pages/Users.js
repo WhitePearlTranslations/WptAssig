@@ -33,8 +33,8 @@ import {
   SearchRounded
 } from '@mui/icons-material';
 import { ref, onValue, set, update, remove, push } from 'firebase/database';
-import { createUserWithEmailAndPassword } from 'firebase/auth';
-import { realtimeDb, auth } from '../services/firebase';
+import { realtimeDb } from '../services/firebase';
+import { createUserWithRestAPI } from '../services/userManagement';
 import { useAuth, ROLES } from '../contexts/AuthContextSimple';
 import toast from 'react-hot-toast';
 import { PageHeader, Panel, EmptyState, StatusBadge, TaskTypeTag } from '../components/ui';
@@ -181,12 +181,9 @@ const Users = () => {
           await set(ref(realtimeDb, `users/${userId}`), userData);
           toast.success('Usuario fantasma creado exitosamente');
         } else {
-          // Usuario normal - crear cuenta real
-          const userCredential = await createUserWithEmailAndPassword(
-            auth,
-            formData.email,
-            formData.password
-          );
+          // Usuario normal - crear cuenta real vía REST para no cerrar la sesión del admin
+          // (createUserWithEmailAndPassword iniciaba sesión como el usuario nuevo)
+          const newUser = await createUserWithRestAPI(formData.email, formData.password);
 
           const userData = {
             name: formData.name,
@@ -204,7 +201,7 @@ const Users = () => {
             }
           };
 
-          await set(ref(realtimeDb, `users/${userCredential.user.uid}`), userData);
+          await set(ref(realtimeDb, `users/${newUser.uid}`), userData);
           toast.success('Usuario creado exitosamente');
         }
       }
@@ -212,9 +209,9 @@ const Users = () => {
       handleCloseDialog();
     } catch (error) {
       //  message removed for production
-      if (error.code === 'auth/email-already-in-use') {
+      if (error.code === 'auth/email-already-in-use' || error.message?.includes('EMAIL_EXISTS')) {
         toast.error('El email ya está en uso');
-      } else if (error.code === 'auth/weak-password') {
+      } else if (error.code === 'auth/weak-password' || error.message?.includes('WEAK_PASSWORD')) {
         toast.error('La contraseña debe tener al menos 6 caracteres');
       } else {
         toast.error('Error al guardar el usuario');

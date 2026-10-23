@@ -7,8 +7,16 @@
       ".write": "auth != null && (auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador')",
       "$uid": {
         ".read": "auth != null && (auth.uid == $uid || auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador')",
-        ".write": "auth != null && (auth.uid == $uid || auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador')",
-        ".validate": "newData.hasChildren(['name', 'role']) && (newData.hasChild('email') || newData.child('isGhost').val() == true)"
+        // Solo administradores escriben el nodo completo (crear, reemplazar, borrar)
+        ".write": "auth != null && (auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador')",
+        ".validate": "newData.hasChildren(['name', 'role']) && (newData.hasChild('email') || newData.child('isGhost').val() == true)",
+
+        // El propio usuario puede editar campos sueltos de su perfil (nombre, imágenes, historial...)
+        // excepto los campos de privilegio, que solo cambia un administrador.
+        // Nota: update() evalúa las reglas por cada clave, así que esto cubre update(ref(users/uid), {...}).
+        "$field": {
+          ".write": "auth != null && auth.uid == $uid && $field != 'role' && $field != 'status' && $field != 'isGhost' && $field != 'canLogin' && $field != 'createdBy' && $field != 'isSystemAdmin' && $field != 'permissions'"
+        }
       }
     },
     
@@ -52,71 +60,69 @@
       ".read": "auth != null",
       ".write": "auth != null && (auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || root.child('users').child(auth.uid).child('role').val() == 'uploader')",
       "$assignmentId": {
-        // Los usuarios asignados pueden actualizar su progreso
-        ".write": "auth != null && (auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || root.child('users').child(auth.uid).child('role').val() == 'uploader' || data.child('assignedTo').val() == auth.uid)",
+        // Escritura completa (crear, reasignar, borrar, cambiar cualquier campo): solo staff
+        ".write": "auth != null && (auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || root.child('users').child(auth.uid).child('role').val() == 'uploader')",
         ".validate": "newData.hasChildren(['mangaId', 'mangaTitle', 'chapter', 'type', 'status', 'createdAt']) || !newData.exists()",
         
-        // Reglas específicas para campos
+        // El usuario asignado solo puede escribir estos campos (update() valida cada clave por separado)
         "progress": {
-          ".write": "auth != null && (auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || root.child('users').child(auth.uid).child('role').val() == 'uploader' || data.child('assignedTo').val() == auth.uid)",
+          ".write": "auth != null && ((auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || root.child('users').child(auth.uid).child('role').val() == 'uploader') || data.parent().child('assignedTo').val() == auth.uid)",
           ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100"
         },
-        
+        // El asignado solo puede avanzar hasta "pendiente_aprobacion"; aprobar o completar es de los jefes
         "status": {
-          ".write": "auth != null && (auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || root.child('users').child(auth.uid).child('role').val() == 'uploader' || data.child('assignedTo').val() == auth.uid)",
+          ".write": "auth != null && ((auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || root.child('users').child(auth.uid).child('role').val() == 'uploader') || (data.parent().child('assignedTo').val() == auth.uid && (newData.val() == 'pendiente' || newData.val() == 'en_progreso' || newData.val() == 'pendiente_aprobacion')))",
           ".validate": "newData.isString() && (newData.val() == 'pendiente' || newData.val() == 'en_progreso' || newData.val() == 'completado' || newData.val() == 'cancelado' || newData.val() == 'sin_asignar' || newData.val() == 'uploaded' || newData.val() == 'pendiente_aprobacion' || newData.val() == 'aprobado')"
         },
-        
-        // Campos adicionales para el flujo de aprobación
         "completedDate": {
-          ".write": "auth != null && (auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || data.child('assignedTo').val() == auth.uid)",
+          ".write": "auth != null && ((auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || root.child('users').child(auth.uid).child('role').val() == 'uploader') || data.parent().child('assignedTo').val() == auth.uid)",
           ".validate": "newData.isString()"
         },
-        
         "completedBy": {
-          ".write": "auth != null && (auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || data.child('assignedTo').val() == auth.uid)",
-          ".validate": "newData.isString()"
+          ".write": "auth != null && ((auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || root.child('users').child(auth.uid).child('role').val() == 'uploader') || data.parent().child('assignedTo').val() == auth.uid)",
+          ".validate": "newData.isString() && (newData.val() == auth.uid || (auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || root.child('users').child(auth.uid).child('role').val() == 'uploader'))"
         },
-        
         "pendingApprovalSince": {
-          ".write": "auth != null && (auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || data.child('assignedTo').val() == auth.uid)",
+          ".write": "auth != null && ((auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || root.child('users').child(auth.uid).child('role').val() == 'uploader') || data.parent().child('assignedTo').val() == auth.uid)",
           ".validate": "newData.isString()"
         },
-        
         "reviewRequiredBy": {
-          ".write": "auth != null && (auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || data.child('assignedTo').val() == auth.uid)",
+          ".write": "auth != null && ((auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || root.child('users').child(auth.uid).child('role').val() == 'uploader') || data.parent().child('assignedTo').val() == auth.uid)",
           ".validate": "newData.isString()"
+        },
+        "resubmittedAt": {
+          ".write": "auth != null && ((auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || root.child('users').child(auth.uid).child('role').val() == 'uploader') || data.parent().child('assignedTo').val() == auth.uid)",
+          ".validate": "newData.isString()"
+        },
+        "uploadedFiles": {
+          ".write": "auth != null && ((auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || root.child('users').child(auth.uid).child('role').val() == 'uploader') || data.parent().child('assignedTo').val() == auth.uid)"
+        },
+        "uploadedAt": {
+          ".write": "auth != null && ((auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || root.child('users').child(auth.uid).child('role').val() == 'uploader') || data.parent().child('assignedTo').val() == auth.uid)",
+          ".validate": "newData.isString()"
+        },
+        "comments": {
+          ".write": "auth != null && ((auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || root.child('users').child(auth.uid).child('role').val() == 'uploader') || data.parent().child('assignedTo').val() == auth.uid)",
+          ".validate": "newData.isString()"
+        },
+        "lastUpdated": {
+          ".write": "auth != null && ((auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || root.child('users').child(auth.uid).child('role').val() == 'uploader') || data.parent().child('assignedTo').val() == auth.uid)"
+        },
+        "updatedAt": {
+          ".write": "auth != null && ((auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || root.child('users').child(auth.uid).child('role').val() == 'uploader') || data.parent().child('assignedTo').val() == auth.uid)"
+        },
+        // Al reenviar un trabajo rechazado, el asignado solo puede limpiar los datos de la revisión
+        "$reviewField": {
+          ".write": "auth != null && ((auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador' || root.child('users').child(auth.uid).child('role').val() == 'jefe_editor' || root.child('users').child(auth.uid).child('role').val() == 'jefe_traductor' || root.child('users').child(auth.uid).child('role').val() == 'uploader') || (data.parent().child('assignedTo').val() == auth.uid && !newData.exists() && ($reviewField == 'reviewComment' || $reviewField == 'reviewedAt' || $reviewField == 'reviewedBy' || $reviewField == 'reviewedByName')))"
         }
       }
     },
     
-    // Asignaciones compartidas - Acceso público para lectura y actualización de progreso
+    // Asignaciones compartidas (nodo heredado). La página /shared/:id lee y escribe en
+    // "assignments" con sesión iniciada; aquí solo los administradores pueden limpiar datos.
     "sharedAssignments": {
-      ".read": true,
-      "$shareId": {
-        ".read": true,
-        ".write": true,
-        ".validate": "newData.hasChildren(['assignmentId', 'createdAt'])",
-        
-        // Permitir actualización de progreso sin autenticación
-        "progress": {
-          ".write": true,
-          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100"
-        },
-        
-        "status": {
-          ".write": true,
-          ".validate": "newData.isString() && (newData.val() == 'pendiente' || newData.val() == 'en_progreso' || newData.val() == 'completado' || newData.val() == 'cancelado' || newData.val() == 'sin_asignar' || newData.val() == 'uploaded' || newData.val() == 'pendiente_aprobacion' || newData.val() == 'aprobado')"
-        },
-        
-        "updatedAt": {
-          ".write": true
-        },
-        
-        "lastUpdatedBy": {
-          ".write": true
-        }
-      }
+      ".read": "auth != null && (auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador')",
+      ".write": "auth != null && (auth.uid == '7HIHfawVZtYBnUgIsvuspXY9DCw1' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'administrador')"
     },
     
     // Estadísticas - Solo lectura para usuarios autenticados

@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut as firebaseSignOut } from 'firebase/auth';
-import { ref, onValue } from 'firebase/database';
+import { ref, onValue, get } from 'firebase/database';
 import { getFirebaseAuth, getRealtimeDb } from '../services/firebase';
 import { getEffectiveUserPermissions, hasPermission } from '../services/permissionsService';
 import { Box, Typography, CircularProgress, Alert } from '@mui/material';
@@ -39,28 +39,6 @@ const SUPER_USER_UID = "7HIHfawVZtYBnUgIsvuspXY9DCw1";
 
 // Global flag to prevent multiple initializations
 let isGloballyInitialized = false;
-
-// Datos embebidos para usuarios conocidos cuando Firebase falla completamente
-const getEmbeddedUserData = (uid) => {
-  const embeddedUsers = {
-    // Usuario VMtELOJ83IgNmnGk9xNQmlo07Pr1 (Noobrate)
-    'VMtELOJ83IgNmnGk9xNQmlo07Pr1': {
-      nombre: 'Noobrate',
-      role: 'jefe_editor',
-      miembroDesde: 'N/A',
-      activo: true
-    },
-    // Usuario 7HIHfawVZtYBnUgIsvuspXY9DCw1 (WhitePearl Translations - Admin)
-    '7HIHfawVZtYBnUgIsvuspXY9DCw1': {
-      nombre: 'WhitePearl Translations',
-      role: 'admin',
-      miembroDesde: 'N/A',
-      activo: true
-    }
-  };
-  
-  return embeddedUsers[uid] || null;
-};
 
 export const AuthProvider = ({ children }) => {
   const [currentUser, setCurrentUser] = useState(null);
@@ -190,123 +168,34 @@ export const AuthProvider = ({ children }) => {
               }
             };
 
+            // Respaldo: una lectura puntual con el SDK (autenticada). Sin datos embebidos
+            // ni peticiones sin token: si falla, el usuario queda sin rol hasta reconectar.
             const handleConnectionFallback = async () => {
               try {
-                // Intentar obtener datos vía REST API
-                const response = await fetch(`https://wptasignacion-default-rtdb.firebaseio.com/users/${user.uid}.json`);
-                
-                if (response.ok) {
-                  const userData = await response.json();
-                  if (userData) {
-                  const profileData = { uid: user.uid, ...userData };
-                  
-                  // Verificar el estado del usuario
+                const snapshot = await get(userRef);
+                if (snapshot.exists()) {
+                  const profileData = { uid: user.uid, ...snapshot.val() };
                   const isAdmin = profileData.role === ROLES.ADMIN;
                   const isSuperAdmin = user.uid === SUPER_USER_UID && user.email === 'whitepearltranslations@gmail.com';
-                  
+
                   if ((profileData.status === 'suspended' || profileData.status === 'inactive') && !isAdmin && !isSuperAdmin) {
                     try {
                       await auth.signOut();
+                    } finally {
                       window.location.href = profileData.status === 'suspended' ? '/login?status=suspended' : '/login?status=inactive';
-                      return;
-                    } catch (error) {
-                      window.location.href = '/login?status=suspended';
-                      return;
                     }
+                    return;
                   }
-                  
+
                   setUserProfile(profileData);
-                  
-                  // Cargar permisos
                   loadUserPermissions(user.uid, profileData.role);
                   setLoading(false);
                   return;
-                  }
                 }
-              } catch (restError) {
-                // Fallback JSONP - esto bypasea completamente CSP
-                try {
-                  const jsonpCallback = `firebase_callback_${Date.now()}`;
-                  
-                  window[jsonpCallback] = async (data) => {
-                    if (data) {
-                      const profileData = { uid: user.uid, ...data };
-                      
-                      // Verificar el estado del usuario
-                      const isAdmin = profileData.role === ROLES.ADMIN;
-                      const isSuperAdmin = user.uid === SUPER_USER_UID && user.email === 'whitepearltranslations@gmail.com';
-                      
-                      if ((profileData.status === 'suspended' || profileData.status === 'inactive') && !isAdmin && !isSuperAdmin) {
-                        try {
-                          const auth = await getFirebaseAuth();
-                          await auth.signOut();
-                          window.location.href = profileData.status === 'suspended' ? '/login?status=suspended' : '/login?status=inactive';
-                          return;
-                        } catch (error) {
-                          window.location.href = '/login?status=suspended';
-                          return;
-                        }
-                      }
-                      
-                      setUserProfile(profileData);
-                      
-                      // Cargar permisos
-                      loadUserPermissions(user.uid, profileData.role);
-                    } else {
-                      setUserProfile({ uid: user.uid });
-                      setUserPermissions(null);
-                    }
-                    setLoading(false);
-                    // Cleanup
-                    delete window[jsonpCallback];
-                    const scriptElement = document.getElementById(jsonpCallback);
-                    if (scriptElement) {
-                      scriptElement.remove();
-                    }
-                  };
-                  
-                  const script = document.createElement('script');
-                  script.id = jsonpCallback;
-                  script.src = `https://wptasignacion-default-rtdb.firebaseio.com/users/${user.uid}.json?callback=${jsonpCallback}`;
-                  script.onerror = () => {
-                    setUserProfile({ uid: user.uid });
-                    setLoading(false);
-                    delete window[jsonpCallback];
-                  };
-                  
-                  document.head.appendChild(script);
-                  
-                  // Timeout para JSONP
-                  setTimeout(() => {
-                    if (window[jsonpCallback]) {
-                      setUserProfile({ uid: user.uid });
-                      setLoading(false);
-                      delete window[jsonpCallback];
-                      const scriptElement = document.getElementById(jsonpCallback);
-                      if (scriptElement) {
-                        scriptElement.remove();
-                      }
-                    }
-                  }, 5000);
-                  
-                  return; // Exit early, JSONP will handle the rest
-                } catch (jsonpError) {
-                  // Continue to embedded fallback
-                }
+              } catch (fallbackError) {
+                setAuthError('No se pudo cargar el perfil de usuario. Revisa tu conexión.');
               }
-              
-              // Ultimate fallback: datos embebidos para usuarios conocidos
-              const embeddedUserData = getEmbeddedUserData(user.uid);
-              if (embeddedUserData) {
-                const profileData = { uid: user.uid, ...embeddedUserData };
-                setUserProfile(profileData);
-                
-                // Cargar permisos para usuario embebido
-                loadUserPermissions(user.uid, profileData.role);
-                setLoading(false);
-                return;
-              }
-              
+
               setUserProfile({ uid: user.uid });
               setLoading(false);
             };

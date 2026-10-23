@@ -5,16 +5,15 @@
  */
 
 import { ref, push, update, get, remove, query, orderByChild, limitToLast } from 'firebase/database';
-import { realtimeDb } from './firebase';
+import { realtimeDb, auth } from './firebase';
 import Uppy from '@uppy/core';
 import XHRUpload from '@uppy/xhr-upload';
-import crypto from 'crypto-js';
 
 class ImageKitService {
   constructor() {
     this.publicKey = process.env.REACT_APP_IMAGEKIT_PUBLIC_KEY;
     this.urlEndpoint = process.env.REACT_APP_IMAGEKIT_URL_ENDPOINT;
-    this.privateKey = process.env.REACT_APP_IMAGEKIT_PRIVATE_KEY;
+    this.workerUrl = process.env.REACT_APP_WORKER_URL || 'https://wpt-config-api.whitepearltranslations.workers.dev';
     this.maxFileSize = parseInt(process.env.REACT_APP_IMAGEKIT_MAX_FILE_SIZE) || 10485760;
     this.allowedTypes = process.env.REACT_APP_IMAGEKIT_ALLOWED_TYPES?.split(',') || [
       'image/jpeg', 'image/png', 'image/jpg', 'image/gif', 'image/webp'
@@ -33,8 +32,7 @@ class ImageKitService {
   isConfigured() {
     return !!(
       this.publicKey && this.publicKey !== 'your_imagekit_public_key_here' &&
-      this.urlEndpoint && this.urlEndpoint !== 'https://ik.imagekit.io/your_imagekit_id' &&
-      this.privateKey && this.privateKey !== 'your_imagekit_private_key_here'
+      this.urlEndpoint && this.urlEndpoint !== 'https://ik.imagekit.io/your_imagekit_id'
     );
   }
 
@@ -65,21 +63,30 @@ class ImageKitService {
   }
 
   /**
-   * Genera token de autenticación con firma HMAC-SHA1 para ImageKit
+   * Obtiene token de autenticación de ImageKit firmado por el Worker
+   * (la clave privada solo existe en el Worker)
    */
   async getAuthToken() {
     try {
-      const expire = Math.floor(Date.now() / 1000) + 3600; // 1 hora
-      const token = crypto.lib.WordArray.random(128/8).toString();
-      
-      // Generar firma HMAC-SHA1
-      const stringToSign = token + expire;
-      const signature = crypto.HmacSHA1(stringToSign, this.privateKey).toString();
-      
+      if (!auth?.currentUser) {
+        throw new Error('No hay usuario autenticado');
+      }
+      const idToken = await auth.currentUser.getIdToken();
+
+      const response = await fetch(`${this.workerUrl}/imagekit/auth`, {
+        method: 'GET',
+        headers: { 'Authorization': `Bearer ${idToken}` }
+      });
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || `Error ${response.status}`);
+      }
+
       return {
-        signature: signature,
-        expire: expire,
-        token: token
+        signature: data.signature,
+        expire: data.expire,
+        token: data.token
       };
     } catch (error) {
       console.error('Error generando token de autenticación:', error);
@@ -90,7 +97,7 @@ class ImageKitService {
   /**
    * Crea una instancia de Uppy configurada para ImageKit
    */
-  createUppyInstance(file, imageType, userId, onProgress, onSuccess, onError) {
+  createUppyInstance(file, imageType, userId, authData, onProgress, onSuccess, onError) {
     const uppy = new Uppy({
       id: `imagekit-uploader-${Date.now()}`,
       restrictions: {
@@ -151,9 +158,8 @@ class ImageKitService {
     });
 
     // Configurar metadata antes de subir
-    uppy.on('file-added', async (file) => {
+    uppy.on('file-added', (file) => {
       try {
-        const authData = await this.getAuthToken();
         const timestamp = Date.now();
         const folder = `users/${userId || 'anonymous'}/${imageType}s`;
         const fileName = `${imageType}_${timestamp}_${file.name}`;
@@ -218,6 +224,9 @@ class ImageKitService {
         throw new Error(validation.error);
       }
 
+      // Obtener la firma antes de agregar el archivo para que la metadata esté lista al subir
+      const authData = await this.getAuthToken();
+
       return new Promise((resolve, reject) => {
         let uploadResult = null;
         let hasCompleted = false;
@@ -226,6 +235,7 @@ class ImageKitService {
           file,
           imageType,
           userId,
+          authData,
           onProgress,
           (response) => {
             uploadResult = {
@@ -639,13 +649,11 @@ class ImageKitService {
       configured: this.isConfigured(),
       hasPublicKey: !!(this.publicKey && this.publicKey !== 'your_imagekit_public_key_here'),
       hasUrlEndpoint: !!(this.urlEndpoint && this.urlEndpoint !== 'https://ik.imagekit.io/your_imagekit_id'),
-      hasPrivateKey: !!(this.privateKey && this.privateKey !== 'your_imagekit_private_key_here'),
       maxFileSize: this.maxFileSize,
       allowedTypes: this.allowedTypes,
       credentials: {
         publicKey: this.publicKey ? `${this.publicKey.substring(0, 10)}...` : 'No configurado',
-        urlEndpoint: this.urlEndpoint || 'No configurado',
-        privateKey: this.privateKey ? `${this.privateKey.substring(0, 10)}...` : 'No configurado'
+        urlEndpoint: this.urlEndpoint || 'No configurado'
       }
     };
     

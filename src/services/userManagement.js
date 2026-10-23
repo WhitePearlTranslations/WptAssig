@@ -4,10 +4,10 @@ import { auth, realtimeDb } from './firebase';
 import { ROLES } from '../contexts/AuthContextSimple';
 
 // Crear usuario usando Firebase Auth REST API para evitar cerrar sesión del admin
-const createUserWithRestAPI = async (email, password) => {
+export const createUserWithRestAPI = async (email, password) => {
   try {
-    // Obtener la clave API de Firebase desde la configuración
-    const apiKey = process.env.REACT_APP_FIREBASE_API_KEY;
+    // Obtener la clave API de Firebase desde la app inicializada (Worker o .env)
+    const apiKey = auth?.app?.options?.apiKey || process.env.REACT_APP_FIREBASE_API_KEY;
     if (!apiKey) {
       throw new Error('Clave API de Firebase no encontrada en variables de entorno');
     }
@@ -311,19 +311,20 @@ const deleteUserFromAuth = async (userId) => {
     // Obtener la URL base del worker desde una variable de entorno
     const workerUrl = process.env.REACT_APP_WORKER_URL || 'https://wpt-config-api.whitepearltranslations.workers.dev';
     
-    // Token de administrador para seguridad adicional
-    const adminToken = process.env.REACT_APP_ADMIN_DELETE_TOKEN || 'wpt-admin-delete-2024-secure';
-    
-    // Llamando worker
-    
+    // El Worker verifica este ID token y que el usuario sea administrador
+    if (!auth.currentUser) {
+      throw new Error('No hay usuario autenticado');
+    }
+    const idToken = await auth.currentUser.getIdToken();
+
     const response = await fetch(`${workerUrl}/admin/delete-user`, {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${idToken}`
       },
       body: JSON.stringify({
-        userId: userId,
-        adminToken: adminToken
+        userId: userId
       })
     });
     
