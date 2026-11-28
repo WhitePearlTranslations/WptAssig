@@ -366,12 +366,16 @@ export const realtimeService = {
     try {
       const realtimeDb = await getRealtimeDb();
       const assignmentRef = ref(realtimeDb, `assignments/${shareableId}`);
-      const status = progress >= 100 ? 'completado' : progress > 0 ? 'en_progreso' : 'pendiente';
-      
+      // Al 100% pasa a revisión: solo los jefes pueden marcar como completado
+      const status = progress >= 100 ? 'pendiente_aprobacion' : progress > 0 ? 'en_progreso' : 'pendiente';
+
       await update(assignmentRef, {
         progress,
         status,
         comments,
+        ...(status === 'pendiente_aprobacion' && {
+          pendingApprovalSince: new Date().toISOString()
+        }),
         lastUpdated: serverTimestamp(),
         updatedAt: serverTimestamp()
       });
