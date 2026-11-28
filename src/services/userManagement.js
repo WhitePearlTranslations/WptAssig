@@ -646,6 +646,7 @@ export const resetUserPassword = async (email) => {
     // Error enviando reset - removido para producción
     return {
       success: false,
+      code: error.code,
       error: error.message
     };
   }

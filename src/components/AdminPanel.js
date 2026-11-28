@@ -43,6 +43,7 @@ import {
   ConstructionOutlined as ConstructionIcon,
   FileDownloadOutlined as DownloadIcon,
   FileUploadOutlined as UploadIcon,
+  LockReset as LockResetIcon,
 } from '@mui/icons-material';
 import { useAuth, ROLES } from '../contexts/AuthContextSimple';
 import { PageHeader, Panel, EmptyState } from './ui';
@@ -1238,6 +1239,53 @@ const StaffManagement = () => {
     });
   };
 
+  // Envía el correo de Firebase para que la persona elija una contraseña nueva
+  const RESET_ERRORS = {
+    'auth/user-not-found': 'Ese correo no tiene cuenta de acceso. Revisa el email de la persona.',
+    'auth/invalid-email': 'El email de esta persona no es válido.',
+    'auth/missing-email': 'Esta persona no tiene email registrado.',
+    'auth/too-many-requests': 'Se han enviado demasiados correos seguidos. Espera unos minutos y vuelve a intentarlo.',
+    'auth/network-request-failed': 'No hay conexión. Revisa tu red y vuelve a intentarlo.',
+  };
+
+  const handleSendPasswordReset = (member) => {
+    setConfirmDialog({
+      open: true,
+      title: `¿Enviar enlace para restablecer la contraseña de ${member.name}?`,
+      message: `Le llegará un correo a ${member.email} con un enlace para elegir una contraseña nueva. Su contraseña actual sigue funcionando hasta que la cambie.`,
+      confirmLabel: 'Enviar enlace',
+      destructive: false,
+      onConfirm: async () => {
+        setLoading(true);
+        try {
+          const { resetUserPassword } = await import('../services/userManagement');
+          const result = await resetUserPassword(member.email);
+          if (result.success) {
+            setSnackbar({
+              open: true,
+              message: `Enlace enviado a ${member.email}. Si no lo ve, que revise la carpeta de spam.`,
+              severity: 'success'
+            });
+          } else {
+            setSnackbar({
+              open: true,
+              message: RESET_ERRORS[result.code] || `No se pudo enviar el enlace: ${result.error}`,
+              severity: 'error'
+            });
+          }
+        } catch (error) {
+          setSnackbar({
+            open: true,
+            message: `No se pudo enviar el enlace: ${error.message}`,
+            severity: 'error'
+          });
+        }
+        setLoading(false);
+        setConfirmDialog({ ...confirmDialog, open: false });
+      }
+    });
+  };
+
   const isGhostMember = (member) => member.isGhost || member.status === 'ghost';
   const statusOf = (member) => (isGhostMember(member) ? USER_STATUS.ghost : USER_STATUS[member.status]) || {
     label: member.status || 'Sin estado',
@@ -1264,7 +1312,7 @@ const StaffManagement = () => {
   const hasFilters = Boolean(term) || roleFilter !== 'all' || statusFilter !== 'all';
   const showAdminPermissions =
     permissionsDialog.user?.role === 'admin' || currentUser?.uid === '7HIHfawVZtYBnUgIsvuspXY9DCw1';
-  const GRID = 'minmax(0, 2.2fr) minmax(0, 1fr) 100px 110px 120px 148px';
+  const GRID = 'minmax(0, 2.2fr) minmax(0, 1fr) 100px 110px 120px 180px';
 
   return (
     <Box>
@@ -1396,6 +1444,18 @@ const StaffManagement = () => {
                         {isActive ? <BlockIcon sx={{ fontSize: 18 }} /> : <CheckCircleOutlineIcon sx={{ fontSize: 18 }} />}
                       </IconButton>
                     </Tooltip>
+                    {/* Solo cuentas reales con email: los fantasma no inician sesión */}
+                    {!isGhostMember(member) && member.email && (
+                      <Tooltip title="Enviar enlace para restablecer contraseña">
+                        <IconButton
+                          size="small"
+                          onClick={() => handleSendPasswordReset(member)}
+                          aria-label={`Enviar enlace para restablecer la contraseña de ${member.name}`}
+                        >
+                          <LockResetIcon sx={{ fontSize: 18 }} />
+                        </IconButton>
+                      </Tooltip>
+                    )}
                     <Tooltip title="Editar">
                       <IconButton size="small" onClick={() => handleEditRole(member)} aria-label={`Editar a ${member.name}`}>
                         <EditIcon sx={{ fontSize: 18 }} />
